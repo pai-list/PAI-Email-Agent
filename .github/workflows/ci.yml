@@ -69,7 +69,7 @@ jobs:
       - name: Install dependencies
         run: |
           pnpm install --frozen-lockfile
-          (cd sdk/ts && pnpm install --no-frozen-lockfile)
+          (cd sdk/ts && npm install --no-audit --no-fund --legacy-peer-deps)
 
       - name: Run tests
         run: pnpm test
