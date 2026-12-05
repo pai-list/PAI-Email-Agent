@@ -84,7 +84,7 @@ describe('Email Parsing & Routing Suite', () => {
       expect(parsed.to[1]).toEqual({ email: 'carol@agents.axiomid.app' });
       expect(parsed.cc).toHaveLength(2);
       expect(parsed.cc[0]).toEqual({ name: 'Dave', email: 'dave@sender.org' });
-      expect(parsed.cc[1]).toEqual({ email: 'eve@sender.org' });
+      expect(parsed.cc[1]).toEqual({ name: 'Eve', email: 'eve@sender.org' });
       expect(parsed.subject).toBe('Project Update ');
       expect(parsed.text).toBe(' Here is the latest status. ');
       expect(parsed.html).toBe('<p> Here is the latest status. </p>');

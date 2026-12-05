@@ -11,6 +11,9 @@ env:
   NODE_VERSION: '20'
   PNPM_VERSION: '9.0.0'
 
+permissions:
+  contents: read
+
 jobs:
   # ──────────────────────────────────────────────────────────────
   # Lint & TypeCheck (fast, runs on every PR)
@@ -64,7 +67,9 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: |
+          pnpm install --frozen-lockfile
+          (cd sdk/ts && pnpm install --no-frozen-lockfile)
 
       - name: Run tests
         run: pnpm test

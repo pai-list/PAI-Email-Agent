@@ -22,7 +22,7 @@ export async function handleResendWebhook(
 
   try {
     // Verify webhook signature
-    const isValid = verifyHMAC(payload, signature, env.RESEND_WEBHOOK_SECRET);
+    const isValid = await verifyHMAC(payload, signature, env.RESEND_WEBHOOK_SECRET);
     if (!isValid) {
       console.error(`[${correlationId}] Invalid Resend webhook signature`);
       return { success: false, processed: 0, errors: ['Invalid signature'] };
