@@ -74,15 +74,15 @@ export function parseEmailMessage(raw: EmailMessage): {
   // Parse To
   const to = raw.to.map(parseEmailAddress).filter(Boolean) as EmailAddress[];
   
-  // Parse CC from headers
-  const ccHeader = raw.headers['cc'] || '';
-  const cc = ccHeader.split(',').map(parseEmailAddress).filter(Boolean) as EmailAddress[];
-  
   // Normalize headers
   const headers: EmailHeaders = {} as EmailHeaders;
   for (const [key, value] of Object.entries(raw.headers)) {
     headers[key.toLowerCase()] = value;
   }
+
+  // Parse CC from normalized headers
+  const ccHeader = headers['cc'] || '';
+  const cc = ccHeader.split(',').map(parseEmailAddress).filter(Boolean) as EmailAddress[];
   
   // Ensure required headers
   headers['message-id'] = headers['message-id'] || generateMessageId();

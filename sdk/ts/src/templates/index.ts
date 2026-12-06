@@ -1,6 +1,8 @@
-export { WelcomeTemplate } from './welcome.js';
-export { NotificationTemplate } from './notification.js';
-export { VerificationTemplate } from './verification.js';
+import { WelcomeTemplate } from './welcome.js';
+import { NotificationTemplate } from './notification.js';
+import { VerificationTemplate } from './verification.js';
+
+export { WelcomeTemplate, NotificationTemplate, VerificationTemplate };
 
 export const templates = {
   welcome: WelcomeTemplate,

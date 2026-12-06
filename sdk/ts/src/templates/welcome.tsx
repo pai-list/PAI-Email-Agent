@@ -7,7 +7,7 @@ interface WelcomeProps {
   dashboardUrl?: string;
 }
 
-export function WelcomeTemplate({ agentName, userName, passportUrl, dashboardUrl }: WelcomeProps): ReactElement {
+export function WelcomeTemplate({ agentName = 'PAI Agent', userName, passportUrl, dashboardUrl }: WelcomeProps): ReactElement {
   return (
     <html>
       <head>
