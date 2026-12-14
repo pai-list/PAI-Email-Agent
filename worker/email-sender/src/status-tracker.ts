@@ -113,7 +113,7 @@ export async function notifyAgentWebhook(
     payload: status,
   };
 
-  const signature = generateWebhookSignature(payload, config.secret, timestamp);
+  const signature = await generateWebhookSignature(payload, config.secret, timestamp);
   const webhookPayload = { ...payload, signature };
 
   await deliverWithRetry(config, webhookPayload, correlationId);

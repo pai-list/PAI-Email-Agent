@@ -64,13 +64,16 @@ export async function verifyJWT(
   secret: string,
   options: { issuer?: string; audience?: string; algorithm?: 'HS256' | 'Ed25519' } = {}
 ): Promise<JWTPayload | null> {
+  if (!secret) return null;
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
 
     const [headerB64, payloadB64, signatureB64] = parts;
+    const header = JSON.parse(new TextDecoder().decode(base64urlDecode(headerB64))) as { alg?: unknown };
     const signingInput = `${headerB64}.${payloadB64}`;
     const algorithm = options.algorithm || 'HS256';
+    if (header.alg !== algorithm) return null;
 
     if (algorithm === 'Ed25519') {
       // Ed25519 verification
@@ -164,8 +167,78 @@ export async function generateHMAC(payload: string, secret: string): Promise<str
 }
 
 export async function verifyHMAC(payload: string, signature: string, secret: string): Promise<boolean> {
+  if (!secret || !signature) return false;
   const expected = await generateHMAC(payload, secret);
   return timingSafeEqual(expected, signature);
+}
+
+/**
+ * Verifies a Resend / Svix webhook signature (`svix-id`, `svix-timestamp`, `svix-signature`).
+ * - Secret may be prefixed with `whsec_` (base64-encoded HMAC key per Svix spec).
+ * - Signed message is `${svixId}.${svixTimestamp}.${payload}`.
+ * - Enforces replay protection within `toleranceSeconds` (default 5 minutes).
+ * - Matches any `v1,<base64>` token in `svix-signature` using constant-time equality.
+ */
+export async function verifySvixWebhookSignature(
+  payload: string,
+  svixId: string,
+  svixTimestamp: string,
+  svixSignature: string,
+  secret: string,
+  toleranceSeconds: number = 300
+): Promise<boolean> {
+  if (!secret || !svixId || !svixTimestamp || !svixSignature) return false;
+
+  const tsNum = Number(svixTimestamp);
+  if (!Number.isFinite(tsNum) || !Number.isInteger(tsNum)) return false;
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSeconds - tsNum) > toleranceSeconds) return false;
+
+  try {
+    let secretBytes: Uint8Array;
+    if (secret.startsWith('whsec_')) {
+      const b64 = secret.slice('whsec_'.length);
+      const bin = atob(b64);
+      secretBytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        secretBytes[i] = bin.charCodeAt(i);
+      }
+    } else {
+      secretBytes = new TextEncoder().encode(secret);
+    }
+
+    const key = await crypto.subtle.importKey(
+      'raw',
+      secretBytes,
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+
+    const signedContent = `${svixId}.${svixTimestamp}.${payload}`;
+    const sigBuffer = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signedContent));
+    const sigBytes = new Uint8Array(sigBuffer);
+    let binary = '';
+    for (let i = 0; i < sigBytes.length; i++) {
+      binary += String.fromCharCode(sigBytes[i]);
+    }
+    const expectedB64 = btoa(binary);
+
+    const candidates = svixSignature.trim().split(/\s+/);
+    for (const candidate of candidates) {
+      const commaIdx = candidate.indexOf(',');
+      if (commaIdx === -1) continue;
+      const version = candidate.slice(0, commaIdx);
+      const sigValue = candidate.slice(commaIdx + 1);
+      if (version === 'v1' && timingSafeEqual(expectedB64, sigValue)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export async function generateWebhookSignature(

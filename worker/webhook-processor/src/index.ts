@@ -6,7 +6,28 @@
 
 import { Router, type IRequest } from 'itty-router';
 import type { CloudflareEnv, WebhookEventType, StoredEmail, ScheduledController } from '../../shared/src/types.js';
-import { generateCorrelationId } from '../../shared/src/crypto.js';
+import {
+  constantTimeEqual,
+  generateCorrelationId,
+  generateWebhookSignature,
+} from '../../shared/src/crypto.js';
+
+function authorizeProcessorAdmin(request: Request, env: CloudflareEnv): Response | null {
+  const configuredSecret = (env.ADMIN_API_KEY || env.WEBHOOK_SECRET || '').trim();
+  if (!configuredSecret) {
+    return new Response('Service Unavailable: admin auth not configured', { status: 503 });
+  }
+
+  const adminHeader = request.headers.get('X-PAI-Admin-Key')?.trim();
+  const authHeader = request.headers.get('Authorization');
+  const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const presented = adminHeader || bearer;
+
+  if (!presented || !constantTimeEqual(presented, configuredSecret)) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  return null;
+}
 
 // ──────────────────────────────────────────────────────────────
 // Types
@@ -50,8 +71,11 @@ const router = Router<IRequest, [CloudflareEnv, ExecutionContext]>();
 
 router.get('/health', () => new Response('OK', { status: 200 }));
 
-// Process webhook queue (called via cron trigger)
+// Process webhook queue (authenticated admin/cron endpoint)
 router.post('/process', async (request, env) => {
+  const authError = authorizeProcessorAdmin(request, env);
+  if (authError) return authError;
+
   const correlationId = generateCorrelationId();
   const startTime = Date.now();
 
@@ -72,8 +96,11 @@ router.post('/process', async (request, env) => {
   }
 });
 
-// Get queue stats
+// Get queue stats (authenticated)
 router.get('/stats', async (request, env) => {
+  const authError = authorizeProcessorAdmin(request, env);
+  if (authError) return authError;
+
   try {
     const stats = await getQueueStats(env);
     return new Response(JSON.stringify(stats), {
@@ -86,8 +113,11 @@ router.get('/stats', async (request, env) => {
   }
 });
 
-// Retry failed webhooks
+// Retry failed webhooks (authenticated)
 router.post('/retry-failed', async (request, env) => {
+  const authError = authorizeProcessorAdmin(request, env);
+  if (authError) return authError;
+
   const correlationId = generateCorrelationId();
   try {
     const retried = await retryFailedWebhooks(env, correlationId);
@@ -100,7 +130,8 @@ router.post('/retry-failed', async (request, env) => {
 
 export default {
   async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
-    return router.handle(request, env, ctx) || new Response('Not Found', { status: 404 });
+    const res = await router.fetch(request, env, ctx);
+    return res instanceof Response ? res : new Response('Not Found', { status: 404 });
   },
 
   // Cron trigger handler
@@ -186,8 +217,6 @@ async function deliverWebhook(
   }
 
   const timestamp = Date.now();
-  // Generate signature for payload
-  // Note: In production, use the shared crypto module
   const payload = {
     ...(webhook.payload as Record<string, unknown>),
     _meta: {
@@ -196,6 +225,8 @@ async function deliverWebhook(
       attempt: webhook.attempts + 1,
     },
   };
+  const payloadStr = JSON.stringify(payload);
+  const signature = await generateWebhookSignature(payloadStr, config.secret, timestamp);
 
   try {
     const controller = new AbortController();
@@ -208,8 +239,10 @@ async function deliverWebhook(
         'User-Agent': 'PAI-Email-Agent/1.0',
         'X-PAI-Correlation-ID': correlationId,
         'X-PAI-Delivery-Attempt': (webhook.attempts + 1).toString(),
+        'X-PAI-Timestamp': timestamp.toString(),
+        'X-PAI-Signature': signature,
       },
-      body: JSON.stringify(payload),
+      body: payloadStr,
       signal: controller.signal,
     });
 

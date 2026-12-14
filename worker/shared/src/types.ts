@@ -267,6 +267,7 @@ export interface CloudflareEnv {
   CF_API_TOKEN: string;
   JWT_SECRET: string;
   WEBHOOK_SECRET: string;
+  ADMIN_API_KEY?: string;
   
   // Vars (set in wrangler.toml [vars])
   ENVIRONMENT: 'development' | 'staging' | 'production';
@@ -345,6 +346,7 @@ export interface ForwardableEmailMessage {
   subject?: string;
   text?: string;
   html?: string;
+  raw?: ReadableStream<Uint8Array>;
   headers: Headers;
   attachments?: ForwardableAttachment[];
   rawSize: number;

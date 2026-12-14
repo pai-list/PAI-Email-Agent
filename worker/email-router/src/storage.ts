@@ -54,13 +54,14 @@ export class AgentInboxDO extends DurableObject<CloudflareEnv> {
   }): Promise<StoredEmail> {
     const { correlationId, agentName, email } = data;
 
-    // Check storage quota
+    // Check storage quota (index is newest-first via unshift, so oldest is at the tail)
     const index = await this.getIndex();
     if (index.length >= this.MAX_EMAILS_PER_AGENT) {
-      // Remove oldest email (FIFO)
-      const oldestId = index[0];
-      await this.deleteEmail(oldestId);
-      index.shift();
+      const oldestId = index[index.length - 1];
+      if (oldestId) {
+        await this.deleteEmail(oldestId);
+        index.pop();
+      }
     }
 
     // Generate email ID from Message-ID header or content hash
@@ -129,15 +130,10 @@ export class AgentInboxDO extends DurableObject<CloudflareEnv> {
     let filtered = index;
 
     if (since) {
-      filtered = filtered.filter(id => {
-        const email = this.ctx.storage.get<StoredEmail>(`${this.STORAGE_KEY_PREFIX}${id}`);
-        return email.then(e => e && e.receivedAt > since);
-      });
-      // Wait for all promises
-      const results = await Promise.all(filtered.map(id => 
-        this.ctx.storage.get<StoredEmail>(`${this.STORAGE_KEY_PREFIX}${id}`)
-      ));
-      filtered = filtered.filter((_, i) => results[i] && (!since || results[i]!.receivedAt > since));
+      const results = await Promise.all(
+        filtered.map(id => this.ctx.storage.get<StoredEmail>(`${this.STORAGE_KEY_PREFIX}${id}`)),
+      );
+      filtered = filtered.filter((_, i) => Boolean(results[i] && results[i]!.receivedAt > since));
     }
 
     if (unreadOnly) {

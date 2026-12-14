@@ -87,20 +87,27 @@ router.post('/send', async (request, env) => {
   }
 });
 
-// Resend webhook endpoint (public, verified by signature)
+// Resend webhook endpoint (public, verified by Svix cryptographic signature headers)
 router.post('/webhook/resend', async (request, env) => {
   const correlationId = crypto.randomUUID();
-  
+
   try {
-    const signature = request.headers.get('Resend-Signature');
-    if (!signature) {
-      return jsonResponse({ error: 'Missing Resend-Signature header' }, 400);
+    const svixId = request.headers.get('svix-id');
+    const svixTimestamp = request.headers.get('svix-timestamp');
+    const svixSignature = request.headers.get('svix-signature');
+    if (!svixId || !svixTimestamp || !svixSignature) {
+      return jsonResponse({ error: 'Missing required Svix signature headers (svix-id, svix-timestamp, svix-signature)' }, 400);
     }
 
     const payload = await request.text();
-    const result = await handleResendWebhook(env, payload, signature, correlationId);
-    
-    return jsonResponse(result, result.success ? 200 : 400);
+    const result = await handleResendWebhook(
+      env,
+      payload,
+      { svixId, svixTimestamp, svixSignature },
+      correlationId,
+    );
+
+    return jsonResponse(result, result.success ? 200 : 401);
   } catch (error) {
     console.error(`[${correlationId}] Resend webhook error:`, error);
     return jsonResponse({ error: 'Webhook processing failed' }, 500);
@@ -165,6 +172,7 @@ function jsonResponse(data: unknown, status: number = 200, headers: Record<strin
 
 export default {
   async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
-    return router.handle(request, env, ctx) || new Response('Not Found', { status: 404 });
+    const res = await router.fetch(request, env, ctx);
+    return res instanceof Response ? res : new Response('Not Found', { status: 404 });
   },
 } satisfies ExportedHandler<CloudflareEnv>;
