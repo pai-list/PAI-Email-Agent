@@ -4,8 +4,14 @@
  */
 
 import type { CloudflareEnv, ResendWebhookEvent, EmailStatusPayload } from '../../shared/src/types.js';
-import { verifyHMAC } from '../../shared/src/crypto.js';
+import { verifySvixWebhookSignature } from '../../shared/src/crypto.js';
 import { updateEmailStatus, notifyAgentWebhook } from './status-tracker.js';
+
+export interface SvixHeaders {
+  svixId: string;
+  svixTimestamp: string;
+  svixSignature: string;
+}
 
 // ──────────────────────────────────────────────────────────────
 // Main Handler
@@ -14,17 +20,23 @@ import { updateEmailStatus, notifyAgentWebhook } from './status-tracker.js';
 export async function handleResendWebhook(
   env: CloudflareEnv,
   payload: string,
-  signature: string,
+  svix: SvixHeaders,
   correlationId: string
 ): Promise<{ success: boolean; processed: number; errors: string[] }> {
   const errors: string[] = [];
   let processed = 0;
 
   try {
-    // Verify webhook signature
-    const isValid = await verifyHMAC(payload, signature, env.RESEND_WEBHOOK_SECRET);
+    // Verify Svix webhook signature (Resend production standard)
+    const isValid = await verifySvixWebhookSignature(
+      payload,
+      svix.svixId,
+      svix.svixTimestamp,
+      svix.svixSignature,
+      env.RESEND_WEBHOOK_SECRET,
+    );
     if (!isValid) {
-      console.error(`[${correlationId}] Invalid Resend webhook signature`);
+      console.error(`[${correlationId}] Invalid Resend/Svix webhook signature`);
       return { success: false, processed: 0, errors: ['Invalid signature'] };
     }
 
