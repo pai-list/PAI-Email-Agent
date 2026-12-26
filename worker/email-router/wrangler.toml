@@ -35,14 +35,17 @@ binding = "WEBHOOK_KV"
 id = "<WEBHOOK_KV_ID>"
 preview_id = "<WEBHOOK_KV_PREVIEW_ID>"
 
-# Durable Objects
+# Durable Objects (SQLite-backed for Workers Free Tier compatibility)
 [[durable_objects.bindings]]
 name = "AGENT_INBOX_DO"
 class_name = "AgentInboxDO"
 
-# Email Routing Trigger
-[triggers]
-email = true
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AgentInboxDO"]
+
+# Email Routing is configured via Cloudflare Dashboard / Email Routing rules
+# (wrangler [triggers] only supports `crons`, not `email = true`).
 
 # Build
 
